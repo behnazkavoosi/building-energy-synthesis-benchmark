@@ -128,7 +128,11 @@ The counts come from the literature review and are typed into the script.
 ## Citation
 
 ```bibtex
-TODO: add the paper reference
+@article{Kavoosighafi2026,
+title = {Generative Models for Building Energy Data Synthesis: A Survey},
+note = {under review},
+author = {Behnaz Kavoosighafi and Maria Eidenskog and Wiktoria Glad and Katerina Vrotsou}
+}
 ```
 
 Please also cite TimeGAN / MC-TimeGAN, TimeVAE and Diffusion-TS (links in
