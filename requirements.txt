@@ -1,0 +1,15 @@
+# One environment for data preparation, the three generators and the evaluation.
+# Python 3.10 or newer. Install PyTorch first, matching your CUDA version:
+#   https://pytorch.org/get-started/locally/
+# Diffusion-TS needs a CUDA GPU; MC-TimeGAN, TimeVAE and the forecasting step can run on CPU (slowly).
+torch>=2.0
+numpy>=1.26
+pandas>=1.5
+scipy>=1.10
+scikit-learn>=1.5
+matplotlib>=3.7
+seaborn>=0.13
+pyyaml>=6.0
+tqdm>=4.64
+einops>=0.6
+ema-pytorch==0.2.1

@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Data: the raw dataset is downloaded separately (see data/README.md),
+# everything else under data/ is rebuilt by the scripts
+data/*
+!data/README.md
+
+# Results and figures written by the scripts
+results/
+
+# Generator checkpoints and samples
+models/Diffusion-TS/Checkpoints_*/
+models/Diffusion-TS/OUTPUT/
+models/MC-TimeGAN/helper/synthetic_data/
+models/MC-TimeGAN/helper/models/
+models/timeVAE-pytorch/data/*
+models/timeVAE-pytorch/outputs/*/*
+!models/timeVAE-pytorch/outputs/*/.gitignore
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
