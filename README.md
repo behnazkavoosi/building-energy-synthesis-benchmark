@@ -51,15 +51,14 @@ Outputs are written to `results/`.
 
 | Model | MMD ↓ | Discriminative score ↓ | Forecast MAE, trained on synthetic data ↓ |
 |---|---|---|---|
-| Diffusion-TS | 0.058 | 0.180 | 0.307 |
-| TimeGAN | 0.167 | 0.487 | 0.416 |
-| TimeVAE | 0.220 | 0.493 | 0.337 |
+| Diffusion-TS | 0.058 | 0.187 | 0.307 |
+| TimeGAN | 0.167 | 0.484 | 0.416 |
+| TimeVAE | 0.220 | 0.490 | 0.337 |
 
-Fidelity is measured on 1,706 windows in kWh. The forecast MAE (kWh) is for gradient boosting
-predicting the last 24 hours of each real test window from the first 144, trained on 6,112
-windows, mean over 3 seeds. For reference, training on the 6,112 real windows gives 0.290, and
-a naive median-profile forecast gives 0.317. Diffusion-TS is closest to the real data on every
-measure; the full tables are in the paper.
+Fidelity is measured on 1,706 windows in kWh; the discriminative score is the mean over ten
+classifier seeds. The forecast MAE (kWh) is for gradient boosting predicting the last 24 hours of
+each real test window from the first 144, trained on 6,112 windows, mean over 3 seeds. Training on
+the 6,112 real windows gives 0.290. The full tables are in the paper.
 
 ## Citation
 

@@ -138,7 +138,9 @@ def all_metrics(real, fake, acf_max_lag: int = 24, mmd_max_samples: int = 1000) 
     out = {"n_real_windows": int(len(real)), "n_fake_windows": int(len(fake))}
     out.update(kl_divergence_bidirectional(real, fake, num_bins=100))
     out.update(mmd_rbf(real, fake, sigma=None, max_samples=mmd_max_samples))
-    out.update(discriminative_score(real, fake, test_size=0.3, random_state=42))
+    # D-score: mean and sample std over ten classifier seeds (random_state 0-9)
+    d = [discriminative_score(real, fake, test_size=0.3, random_state=s)["d_score"] for s in range(10)]
+    out.update({"d_score": float(np.mean(d)), "d_score_std": float(np.std(d, ddof=1))})
     out.update(acf_l2_distance(real, fake, max_lag=acf_max_lag))
     out.update(peak_statistics(real, fake))
     return out

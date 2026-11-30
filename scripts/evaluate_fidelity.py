@@ -2,8 +2,8 @@
 
 For each generator, real test windows and synthetic windows are compared in kWh on the
 first N windows of each set, N = min(#real test windows, #synthetic windows).
-Metrics: KL divergence (both directions), MMD (RBF kernel), discriminative score,
-ACF L2 distance (lags 0-24), P95 and P99 error.
+Metrics: KL divergence (both directions), MMD (RBF kernel), discriminative score (mean and std
+over ten classifier seeds), ACF L2 distance (lags 0-24), P95 and P99 error.
 
 Outputs in results/fidelity/:
     table5_fidelity.csv                  one row per generator
@@ -24,7 +24,7 @@ from lclsynth.io import GENERATORS, load_global_scaler, load_real, load_syntheti
 from lclsynth.metrics import all_metrics
 
 DISPLAY_NAMES = {"diffusionts": "Diffusion-TS", "mctimegan": "TimeGAN", "timevae": "TimeVAE"}
-COLUMNS = ["kl_real_fake", "kl_fake_real", "mmd", "d_score", "acf_l2", "p95_error", "p99_error"]
+COLUMNS = ["kl_real_fake", "kl_fake_real", "mmd", "d_score", "d_score_std", "acf_l2", "p95_error", "p99_error"]
 
 
 def main() -> None:
