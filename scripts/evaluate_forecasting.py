@@ -1,20 +1,27 @@
 """Step 5: downstream forecasting utility (Table 6 of the paper).
 
-Each 168-hour window is split into 144 input hours and 24 target hours. An N-BEATS model
-is trained for each strategy and seed:
-    TRTR       train on 2,000 real windows, test on real
-    TSTR       train on 2,000 synthetic windows, test on real
-    TSTS       train on 2,000 synthetic windows, test on 2,000 held-out synthetic windows
-    TRTS       train on 2,000 real windows, test on the same held-out synthetic windows
-A reference row, Naive, forecasts each real test day as the hour-by-hour median of the
-6 input days (no training), to show how much the trained models add.
-All data are in kWh before scaling. One StandardScaler (per time step) is fit on the
-2,000 real training windows and applied to every set. MASE is always normalised by the
-lag-1 naive error on the real training targets.
+Each 168-hour window is split into 144 input hours and 24 target hours. Every forecaster is
+trained on 6,112 windows, the same number of real windows the generators were trained on, and
+tested on the 1,706 real test windows:
+    TRTR   train on the 6,112 real training windows
+    TSTR   train on the first 6,112 synthetic windows of one generator (in kWh)
+Three forecasters, each with seeds 42, 123 and 256:
+    Linear (L1)              one linear layer, L1 loss
+    Gradient boosting (L1)   one HistGradientBoostingRegressor per forecast hour, L1 loss
+    N-BEATS (L1)             3 stacks x 3 blocks, hidden size 256, 4 layers per block, L1 loss
+A reference row, Naive, forecasts each hour of the test day as the median of that hour over
+the same window's 6 input days (no training, deterministic).
+
+Linear and N-BEATS use a per-time-step StandardScaler fit on each run's own training windows,
+so synthetic-data runs never see real-data statistics; 10% of the training windows are held
+out for early stopping. Gradient boosting works on raw kWh with its own internal 10% hold-out.
+Negative synthetic values (TimeVAE only) are clipped to 0 before training. Predictions are
+clipped to >= 0 kWh. MASE is normalised by the lag-1 naive error on the targets of all 6,112
+real training windows, the same for every run.
 
 Outputs in results/forecasting/:
-    forecast_all_seeds.csv   one row per strategy, generator and seed
-    table6_forecasting.csv   mean and std over seeds, and % change vs TRTR
+    forecast_all_runs.csv    one row per training set, forecaster and seed (plus Naive)
+    table6_forecasting.csv   mean and std over seeds, and % change vs real training data
 
 Usage (from the repository root):
     python -m scripts.evaluate_forecasting
@@ -29,6 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
@@ -43,10 +51,8 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 SEEDS = [42, 123, 256]
 INPUT_LENGTH = 144
 FORECAST_HORIZON = WINDOW_LENGTH - INPUT_LENGTH  # 24 hours
-
-REAL_TRAIN_SIZE = 2000   # TRTR, TRTS
-SYNTH_TRAIN_SIZE = 2000  # TSTR, TSTS
-SYNTH_TEST_SIZE = 2000   # held-out synthetic test set for TSTS and TRTS
+HOURS_PER_DAY = 24
+N_TRAIN = 6112  # every forecaster trains on this many windows
 
 NN_EPOCHS = 200
 NN_BATCH_SIZE = 128
@@ -56,9 +62,12 @@ NN_VAL_FRAC = 0.1
 NN_PATIENCE = 40
 NN_MIN_DELTA = 1e-5
 
+GBM_PARAMS = dict(loss="absolute_error", max_iter=300, learning_rate=0.05, early_stopping=True)
+
+FORECASTERS = ["Linear (L1)", "Gradient boosting (L1)", "N-BEATS (L1)"]
 METRICS = ["MAE", "RMSE", "MASE", "sMAPE_percent"]
-STRATEGY_ORDER = {"Naive": -1, "TRTR": 0, "TSTR": 1, "TSTS": 2, "TRTS": 3}
-HOURS_PER_DAY = 24
+DISPLAY_NAMES = {"diffusionts": "Diffusion-TS", "mctimegan": "MC-TimeGAN", "timevae": "TimeVAE"}
+NAIVE = ("Naive (reference)", "Naive median profile")
 
 
 def set_seed(seed: int) -> None:
@@ -68,12 +77,6 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
-
-
-def sample_n(arr: np.ndarray, n: int, seed: int) -> np.ndarray:
-    idx = np.random.default_rng(seed).choice(len(arr), size=n, replace=False)
-    idx.sort()  # keep the original order
-    return arr[idx]
 
 
 def split_xy(windows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -89,6 +92,12 @@ def inverse_transform_targets(y_scaled: np.ndarray, scaler: StandardScaler) -> n
 def median_profile_forecast(x: np.ndarray) -> np.ndarray:
     """Forecast the next day as the hour-by-hour median of the input days."""
     return np.median(x.reshape(len(x), -1, HOURS_PER_DAY), axis=1)
+
+
+def daily_profile_features(x: np.ndarray) -> np.ndarray:
+    """Gradient-boosting features: the 144 inputs plus the per-hour median, mean, max and min of the 6 days."""
+    days = x.reshape(len(x), -1, HOURS_PER_DAY)
+    return np.hstack([x, np.median(days, 1), days.mean(1), days.max(1), days.min(1)])
 
 
 def evaluate_forecasts(y_true: np.ndarray, y_pred: np.ndarray, y_train_real: np.ndarray) -> dict:
@@ -143,29 +152,27 @@ class NBeats(nn.Module):
         return forecast
 
 
-def train_and_predict(x_train: np.ndarray, y_train: np.ndarray, x_test: np.ndarray, seed: int) -> np.ndarray:
+def train_and_predict_nn(make_model, x_train: np.ndarray, y_train: np.ndarray, x_test: np.ndarray,
+                         seed: int) -> tuple[np.ndarray, int]:
+    """Train with an L1 loss and early stopping on a 10% hold-out; return test predictions and epochs run.
+    The model is built after seeding, so its initial weights depend only on the seed."""
     set_seed(seed)
-    x_tr, x_val, y_tr, y_val = train_test_split(
-        x_train, y_train, test_size=NN_VAL_FRAC, random_state=seed, shuffle=True,
-    )
+    model = make_model()
+    x_tr, x_val, y_tr, y_val = train_test_split(x_train, y_train, test_size=NN_VAL_FRAC, random_state=seed)
     g = torch.Generator()
     g.manual_seed(seed)
-    loader = DataLoader(
-        TensorDataset(torch.tensor(x_tr), torch.tensor(y_tr)),
-        batch_size=NN_BATCH_SIZE, shuffle=True, generator=g, num_workers=0,
-    )
-    x_val_t = torch.tensor(x_val).to(DEVICE)
-    y_val_t = torch.tensor(y_val).to(DEVICE)
+    loader = DataLoader(TensorDataset(torch.tensor(x_tr), torch.tensor(y_tr)),
+                        batch_size=NN_BATCH_SIZE, shuffle=True, generator=g, num_workers=0)
+    x_val_t, y_val_t = torch.tensor(x_val).to(DEVICE), torch.tensor(y_val).to(DEVICE)
 
-    model = NBeats(x_train.shape[1], y_train.shape[1]).to(DEVICE)
+    model = model.to(DEVICE)
     optimizer = torch.optim.AdamW(model.parameters(), lr=NN_LR, weight_decay=NN_WEIGHT_DECAY)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=NN_EPOCHS)
-    loss_fn = nn.HuberLoss(delta=1.0)
+    loss_fn = nn.L1Loss()
 
-    best_val, best_state, patience = float("inf"), None, 0
+    best_val, best_state, patience, epoch = float("inf"), None, 0, 0
     for epoch in range(NN_EPOCHS):
         model.train()
-        train_loss = 0.0
         for xb, yb in loader:
             xb, yb = xb.to(DEVICE), yb.to(DEVICE)
             optimizer.zero_grad()
@@ -173,41 +180,56 @@ def train_and_predict(x_train: np.ndarray, y_train: np.ndarray, x_test: np.ndarr
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
-            train_loss += loss.item() * len(xb)
         scheduler.step()
 
         model.eval()
         with torch.no_grad():
             val_loss = loss_fn(model(x_val_t), y_val_t).item()
-        if (epoch + 1) % 10 == 0:
-            print(f"  epoch {epoch + 1:03d} | train {train_loss / len(loader.dataset):.6f} | val {val_loss:.6f}")
-
         if val_loss < best_val - NN_MIN_DELTA:
             best_val, best_state, patience = val_loss, copy.deepcopy(model.state_dict()), 0
         else:
             patience += 1
             if patience >= NN_PATIENCE:
-                print(f"  early stop at epoch {epoch + 1} | best val {best_val:.6f}")
                 break
 
-    if best_state is not None:
-        model.load_state_dict(best_state)
+    model.load_state_dict(best_state)
     model.eval()
     with torch.no_grad():
-        return model(torch.tensor(x_test).to(DEVICE)).cpu().numpy()
+        return model(torch.tensor(x_test).to(DEVICE)).cpu().numpy(), epoch + 1
+
+
+def forecast(name: str, train: np.ndarray, test: np.ndarray, seed: int) -> tuple[np.ndarray, int | float]:
+    """Train one forecaster on `train` (kWh) and return kWh predictions for `test` and epochs run."""
+    if name == "Gradient boosting (L1)":
+        x_tr, y_tr = split_xy(train)
+        x_te, _ = split_xy(test)
+        f_tr, f_te = daily_profile_features(x_tr), daily_profile_features(x_te)
+        pred = np.column_stack([
+            HistGradientBoostingRegressor(**GBM_PARAMS, random_state=seed).fit(f_tr, y_tr[:, h]).predict(f_te)
+            for h in range(FORECAST_HORIZON)
+        ])
+        return np.clip(pred, 0, None).astype(np.float32), np.nan
+
+    scaler = StandardScaler().fit(train)  # this run's own training windows
+    x_tr, y_tr = split_xy(scaler.transform(train).astype(np.float32))
+    x_te, _ = split_xy(scaler.transform(test).astype(np.float32))
+    if name == "Linear (L1)":
+        make_model = lambda: nn.Linear(INPUT_LENGTH, FORECAST_HORIZON)  # noqa: E731
+    else:
+        make_model = lambda: NBeats(INPUT_LENGTH, FORECAST_HORIZON)  # noqa: E731
+    pred_scaled, epochs = train_and_predict_nn(make_model, x_tr, y_tr, x_te, seed)
+    return np.clip(inverse_transform_targets(pred_scaled, scaler), 0, None), epochs
 
 
 def summarise(results: pd.DataFrame) -> pd.DataFrame:
-    summary = results.groupby(["strategy", "generative_model"])[METRICS].agg(["mean", "std"]).round(4)
+    summary = results.groupby(["train_data", "forecaster"], sort=False)[METRICS].agg(["mean", "std"]).round(4)
     summary.columns = ["_".join(c) for c in summary.columns]
     summary = summary.reset_index()
-
-    base = summary[(summary["strategy"] == "TRTR") & (summary["generative_model"] == "none")].iloc[0]
+    real = summary[summary["train_data"] == "Real"].set_index("forecaster")
     for m in METRICS:
-        summary[f"{m}_delta_pct"] = (summary[f"{m}_mean"] - base[f"{m}_mean"]) / base[f"{m}_mean"] * 100.0
-
-    summary["_order"] = summary["strategy"].map(STRATEGY_ORDER)
-    return summary.sort_values(["_order", "MAE_mean"]).drop(columns="_order").reset_index(drop=True)
+        base = summary["forecaster"].map(real[f"{m}_mean"])
+        summary[f"{m}_delta_pct_vs_real"] = ((summary[f"{m}_mean"] - base) / base * 100.0).round(2)
+    return summary
 
 
 def main() -> None:
@@ -223,63 +245,39 @@ def main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     print(f"Using device: {DEVICE}")
 
-    # Real data (kWh, shape (N, 168))
-    set_seed(args.seeds[0])
-    real_train_full = load_real("train", args.dataset_dir)[..., 0]
-    real_test = load_real("test", args.dataset_dir)[..., 0]
-    real_train = sample_n(real_train_full, REAL_TRAIN_SIZE, seed=args.seeds[0])
-
-    scaler = StandardScaler().fit(real_train)
-
-    def scale(a):
-        return scaler.transform(a).astype(np.float32)
-
+    real_train = load_real("train", args.dataset_dir)[..., 0]  # kWh, (6112, 168)
+    real_test = load_real("test", args.dataset_dir)[..., 0]    # kWh, (1706, 168)
+    if len(real_train) != N_TRAIN:
+        raise ValueError(f"expected {N_TRAIN} real training windows, got {len(real_train)}")
     _, y_train_real = split_xy(real_train)
+    x_test, y_test = split_xy(real_test)
 
-    experiments = [("TRTR", "none", scale(real_train), scale(real_test), real_test)]
-
-    # Synthetic data, converted to kWh: first 2,000 windows for training, next 2,000 for testing
+    train_sets = {"Real": real_train}
     stats = load_global_scaler(args.dataset_dir)
     for gen in args.generators:
         synth = load_synthetic(gen, getattr(args, gen), stats)[..., 0]
-        if len(synth) < SYNTH_TRAIN_SIZE:
-            raise ValueError(f"{gen}: need at least {SYNTH_TRAIN_SIZE} synthetic windows, got {len(synth)}")
-        s_train = synth[:SYNTH_TRAIN_SIZE]
-        s_test = synth[SYNTH_TRAIN_SIZE:SYNTH_TRAIN_SIZE + SYNTH_TEST_SIZE]
-        print(f"{gen}: {len(s_train)} train / {len(s_test)} held-out synthetic windows")
-        experiments += [
-            ("TSTR", gen, scale(s_train), scale(real_test), real_test),
-            ("TSTS", gen, scale(s_train), scale(s_test), s_test),
-            ("TRTS", gen, scale(real_train), scale(s_test), s_test),
-        ]
-    experiments.sort(key=lambda e: STRATEGY_ORDER[e[0]])
+        if len(synth) < N_TRAIN:
+            raise ValueError(f"{gen}: need at least {N_TRAIN} synthetic windows, got {len(synth)}")
+        synth = synth[:N_TRAIN]
+        n_neg = int((synth < 0).sum())
+        print(f"{DISPLAY_NAMES[gen]}: first {N_TRAIN} windows, {n_neg} negative values clipped to 0")
+        train_sets[DISPLAY_NAMES[gen]] = np.clip(synth, 0, None)
 
-    # Naive reference on the real test set (deterministic; repeated per seed so it summarises like the rest)
-    x_real_test, y_real_test = split_xy(real_test)
-    naive_metrics = evaluate_forecasts(y_real_test, median_profile_forecast(x_real_test), y_train_real)
+    rows = [{"train_data": NAIVE[0], "forecaster": NAIVE[1], "seed": np.nan, "epochs_run": 0,
+             **evaluate_forecasts(y_test, median_profile_forecast(x_test), y_train_real)}]
+    for train_name, train in train_sets.items():
+        for seed in args.seeds:
+            for name in FORECASTERS:
+                y_pred, epochs = forecast(name, train, real_test, seed)
+                metrics = evaluate_forecasts(y_test, y_pred, y_train_real)
+                rows.append({"train_data": train_name, "forecaster": name, "seed": seed, "epochs_run": epochs,
+                             **metrics})
+                print(f"{train_name:13s} {name:24s} seed={seed:<4d} MAE {metrics['MAE']:.4f} RMSE {metrics['RMSE']:.4f}")
+                pd.DataFrame(rows).to_csv(args.out_dir / "forecast_all_runs.csv", index=False)
 
-    rows = []
-    for seed in args.seeds:
-        rows.append({"strategy": "Naive", "generative_model": "none", "seed": seed, "n_train": 0, **naive_metrics})
-        for strategy, gen, train_scaled, test_scaled, test_raw in experiments:
-            print(f"\n--- seed={seed} | {strategy} | {gen} ---")
-            x_train, y_train = split_xy(train_scaled)
-            x_test, _ = split_xy(test_scaled)
-            _, y_test = split_xy(test_raw)
-
-            y_pred_scaled = train_and_predict(x_train, y_train, x_test, seed)
-            y_pred = np.clip(inverse_transform_targets(y_pred_scaled, scaler), 0, None)
-            rows.append({
-                "strategy": strategy, "generative_model": gen, "seed": seed, "n_train": len(train_scaled),
-                **evaluate_forecasts(y_test, y_pred, y_train_real),
-            })
-            pd.DataFrame(rows).to_csv(args.out_dir / "forecast_all_seeds.csv", index=False)
-
-    results = pd.DataFrame(rows)
-    summary = summarise(results)
+    summary = summarise(pd.DataFrame(rows))
     summary.to_csv(args.out_dir / "table6_forecasting.csv", index=False)
-
-    print("\n" + summary.to_string(index=False))
+    print("\n" + summary[["train_data", "forecaster", "MAE_mean", "MAE_std", "RMSE_mean", "RMSE_std"]].to_string(index=False))
     print(f"\nSaved to {args.out_dir}")
 
 

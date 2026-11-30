@@ -33,5 +33,7 @@ other model variants and plotting utilities were removed. All other changes are 
   `--data_dir`, `--epochs` (the upstream script hard-codes 200 epochs).
 - `src/config/hyperparameters.yaml`: TimeVAE settings from the paper (latent 8, hidden layers
   64-128-256, reconstruction weight 5.0, batch size 16).
+- Added `src/sample_more.py`: loads the saved model and draws extra prior samples, so that the
+  sample file reaches a target size (6,112 windows for Table 6).
 - Removed upstream README and requirements files; see the top-level README and requirements.txt.
 - Removed: the dense and convolutional VAE variants and the plotting module.

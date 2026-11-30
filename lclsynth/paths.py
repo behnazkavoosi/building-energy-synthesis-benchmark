@@ -18,5 +18,5 @@ DIFFUSIONTS_FAKE = MODELS_DIR / "Diffusion-TS" / "OUTPUT" / "lcl" / "ddpm_fake_l
 MCTIMEGAN_FAKE = MODELS_DIR / "MC-TimeGAN" / "helper" / "synthetic_data" / "london_smart_meters_fake.csv"
 TIMEVAE_FAKE = (
     MODELS_DIR / "timeVAE-pytorch" / "outputs" / "gen_data" / "london_smart_meters_train"
-    / "timeVAE_london_smart_meters_train_prior_samples.npz"
+    / "timeVAE_london_smart_meters_train_prior_samples_6112.npz"  # topped up by src/sample_more.py
 )
