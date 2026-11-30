@@ -56,16 +56,17 @@ def embedding_plot(
             pf = pca.transform(prep_fake)
             ax.scatter(pr[:, 0], pr[:, 1], c=REAL_COLOR, s=15, alpha=0.3, label="Real")
             ax.scatter(pf[:, 0], pf[:, 1], c=SYNTH_COLOR, s=15, alpha=0.3, label="Synthetic")
-            ax.set_xlabel("PC 1")
-            ax.set_ylabel("PC 2")
+            var = pca.explained_variance_ratio_ * 100  # of the real windows, on which PCA is fit
+            ax.set_xlabel(f"PC 1 ({var[0]:.1f}% var.)")
+            ax.set_ylabel(f"PC 2 ({var[1]:.1f}% var.)")
         elif analysis == "tsne":
             emb = TSNE(
                 n_components=2, perplexity=40, max_iter=1000, random_state=seed, init="pca",
             ).fit_transform(np.concatenate([prep_real, prep_fake], axis=0))
             ax.scatter(emb[:n, 0], emb[:n, 1], c=REAL_COLOR, s=15, alpha=0.3, label="Real")
             ax.scatter(emb[n:, 0], emb[n:, 1], c=SYNTH_COLOR, s=15, alpha=0.3, label="Synthetic")
-            ax.set_xlabel("Dimension 1")
-            ax.set_ylabel("Dimension 2")
+            ax.set_xlabel("t-SNE 1")
+            ax.set_ylabel("t-SNE 2")
         elif analysis == "kernel":
             sns.kdeplot(prep_real.flatten(), ax=ax, linewidth=2, label="Real", color=REAL_COLOR)
             sns.kdeplot(prep_fake.flatten(), ax=ax, linewidth=2, linestyle="--",
