@@ -112,6 +112,7 @@ window from the first 144. Every strategy trains on 2,000 windows:
 | TSTR | 2,000 synthetic | real test set |
 | TSTS | 2,000 synthetic | 2,000 other synthetic |
 | TRTS | 2,000 real | the same 2,000 other synthetic |
+| Naive | no training: each hour of the forecast day is the median of that hour over the 6 input days | real test set |
 
 One `StandardScaler`, fit on the real training windows, is applied to every set. Predictions are
 transformed back to kWh before computing MAE, RMSE, MASE and sMAPE. Results are the mean over

@@ -6,6 +6,8 @@ is trained for each strategy and seed:
     TSTR       train on 2,000 synthetic windows, test on real
     TSTS       train on 2,000 synthetic windows, test on 2,000 held-out synthetic windows
     TRTS       train on 2,000 real windows, test on the same held-out synthetic windows
+A reference row, Naive, forecasts each real test day as the hour-by-hour median of the
+6 input days (no training), to show how much the trained models add.
 All data are in kWh before scaling. One StandardScaler (per time step) is fit on the
 2,000 real training windows and applied to every set. MASE is always normalised by the
 lag-1 naive error on the real training targets.
@@ -55,7 +57,8 @@ NN_PATIENCE = 40
 NN_MIN_DELTA = 1e-5
 
 METRICS = ["MAE", "RMSE", "MASE", "sMAPE_percent"]
-STRATEGY_ORDER = {"TRTR": 0, "TSTR": 1, "TSTS": 2, "TRTS": 3}
+STRATEGY_ORDER = {"Naive": -1, "TRTR": 0, "TSTR": 1, "TSTS": 2, "TRTS": 3}
+HOURS_PER_DAY = 24
 
 
 def set_seed(seed: int) -> None:
@@ -81,6 +84,11 @@ def inverse_transform_targets(y_scaled: np.ndarray, scaler: StandardScaler) -> n
     mean = scaler.mean_[INPUT_LENGTH:].reshape(1, -1)
     scale = scaler.scale_[INPUT_LENGTH:].reshape(1, -1)
     return (y_scaled * scale + mean).astype(np.float32)
+
+
+def median_profile_forecast(x: np.ndarray) -> np.ndarray:
+    """Forecast the next day as the hour-by-hour median of the input days."""
+    return np.median(x.reshape(len(x), -1, HOURS_PER_DAY), axis=1)
 
 
 def evaluate_forecasts(y_true: np.ndarray, y_pred: np.ndarray, y_train_real: np.ndarray) -> dict:
@@ -246,8 +254,13 @@ def main() -> None:
         ]
     experiments.sort(key=lambda e: STRATEGY_ORDER[e[0]])
 
+    # Naive reference on the real test set (deterministic; repeated per seed so it summarises like the rest)
+    x_real_test, y_real_test = split_xy(real_test)
+    naive_metrics = evaluate_forecasts(y_real_test, median_profile_forecast(x_real_test), y_train_real)
+
     rows = []
     for seed in args.seeds:
+        rows.append({"strategy": "Naive", "generative_model": "none", "seed": seed, "n_train": 0, **naive_metrics})
         for strategy, gen, train_scaled, test_scaled, test_raw in experiments:
             print(f"\n--- seed={seed} | {strategy} | {gen} ---")
             x_train, y_train = split_xy(train_scaled)
