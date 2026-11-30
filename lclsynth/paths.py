@@ -4,7 +4,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 DATA_DIR = REPO_ROOT / "data"
-RAW_DIR = DATA_DIR / "raw" / "smart-meters-in-london"   # Kaggle download, unzipped
+RAW_DIR = DATA_DIR / "raw" / "lcl"                      # London Datastore download, unzipped
 HOURLY_CSV = DATA_DIR / "interim" / "lcl_hourly.csv"      # output of make_hourly_lcl
 PREPARED_DIR = DATA_DIR / "prepared"
 DATASET_KEY = "london_smart_meters"

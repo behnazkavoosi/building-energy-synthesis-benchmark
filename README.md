@@ -4,15 +4,14 @@ This repository holds the benchmark from *Generative Models for Building Energy 
 A Survey* (Kavoosighafi et al.). The survey reviews generative models for building energy
 time series and the metrics used to evaluate them. The benchmark (Section 5) trains one model
 from each generative family on the same smart meter data and compares them on data fidelity
-(Table 5, Figure 5) and on forecasting utility (Table 6). The code for Figure 4, the metrics
-used in the surveyed works, is also included.
+(Table 5, Figure 5) and on forecasting utility (Table 6).
 
 ## Dataset
 
-[Smart meters in London](https://www.kaggle.com/datasets/jeanmidev/smart-meters-in-london)
-(Low Carbon London trial, UK Power Networks). We use 100 households (Kaggle half-hourly
-blocks 0 and 1, ACORN-U removed), aggregated to hourly kWh and cut into non-overlapping
-one-week windows of 168 hours. A season-aware 80/20 split gives 6,112 training and 1,706 test
+[SmartMeter Energy Consumption Data in London Households](https://data.london.gov.uk/dataset/smartmeter-energy-consumption-data-in-london-households-vqm0d)
+(Low Carbon London trial, UK Power Networks; London Datastore, 168-file version). We use
+100 households (listed in `scripts/lcl_households.txt`), aggregated from half-hourly to hourly
+kWh and cut into non-overlapping one-week windows of 168 hours. A season-aware 80/20 split gives 6,112 training and 1,706 test
 windows. The data are not included; [data/README.md](data/README.md) explains where to put
 the download.
 
@@ -45,7 +44,6 @@ which runs inside each model folder.
    [models/README.md](models/README.md#training-and-sampling).
 3. Fidelity, Table 5 and Figure 5: `python -m scripts.evaluate_fidelity`.
 4. Forecasting, Table 6: `python -m scripts.evaluate_forecasting` (about 1.5–2 h on CPU).
-5. Figure 4: `python -m scripts.plot_literature_metrics`.
 
 Outputs are written to `results/`.
 
