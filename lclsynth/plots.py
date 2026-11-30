@@ -70,7 +70,7 @@ def embedding_plot(
             sns.kdeplot(prep_real.flatten(), ax=ax, linewidth=2, label="Real", color=REAL_COLOR)
             sns.kdeplot(prep_fake.flatten(), ax=ax, linewidth=2, linestyle="--",
                         label="Synthetic", color=SYNTH_COLOR)
-            ax.set_xlabel("Data Value")
+            ax.set_xlabel("Consumption (kWh)")
             ax.set_ylabel("Density")
             ax.set_ylim(0, 1.6)
         else:
