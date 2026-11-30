@@ -12,6 +12,40 @@ other model variants and plotting utilities were removed. All other changes are 
 | `MC-TimeGAN/` | <https://github.com/KIT-IAI/MC-TimeGAN> | `927f5c658ae160000f31a995511519d55b20a929` |
 | `timeVAE-pytorch/` | <https://github.com/wangyz1999/timeVAE-pytorch> | `7f8193051924d89fa16ecb6e8cdfff7622e950da` |
 
+## Training and sampling
+
+Run each command from the model's folder. Each one writes its samples where the evaluation
+scripts look for them (`lclsynth/paths.py`).
+
+**TimeGAN** (MC-TimeGAN), from `models/MC-TimeGAN`:
+
+```bash
+python __main__.py \
+  --data   ../../data/prepared/london_smart_meters/mctimegan/london_smart_meters_train.csv \
+  --labels ../../data/prepared/london_smart_meters/mctimegan/london_smart_meters_train_labels.csv \
+  --horizon 168 --hidden_dim 24 --num_layers 2 --epochs 2000 --batch_size 128 --learning_rate 5e-4 \
+  --csv_filename helper/synthetic_data/london_smart_meters_fake.csv
+```
+
+**TimeVAE**, from `models/timeVAE-pytorch` (hyperparameters in `src/config/hyperparameters.yaml`):
+
+```bash
+python src/vae_pipeline.py --data_dir ../../data/prepared/london_smart_meters/timevae --epochs 2000
+python src/sample_more.py --target 6112
+```
+
+The pipeline holds out 10% of the training windows for validation and draws as many samples as
+it trained on (5,500). `sample_more.py` draws the missing 612 windows from the saved model
+(seed 2026), so that Table 6 can train on 6,112 TimeVAE windows.
+
+**Diffusion-TS** (GPU), from `models/Diffusion-TS` (settings in `Config/lcl.yaml`; batch size 128
+with gradient accumulation over 2 steps):
+
+```bash
+python main.py --name lcl --config_file Config/lcl.yaml --gpu 0 --train
+python main.py --name lcl --config_file Config/lcl.yaml --gpu 0 --sample 0 --milestone 10
+```
+
 ## Changes
 
 **Diffusion-TS**
