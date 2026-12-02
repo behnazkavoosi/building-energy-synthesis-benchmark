@@ -2,9 +2,8 @@
 
 This repository holds the benchmark from *Generative Models for Building Energy Data Synthesis:
 A Survey* (Kavoosighafi et al.). The survey reviews generative models for building energy
-time series and the metrics used to evaluate them. The benchmark (Section 5) trains one model
-from each generative family on the same smart meter data and compares them on data fidelity
-(Table 5, Figure 5) and on forecasting utility (Table 6).
+time series and the metrics used to evaluate them. The benchmark trains one model
+from each generative family on the same smart meter data and compares them on data fidelity and on forecasting utility.
 
 ## Dataset
 
@@ -12,8 +11,7 @@ from each generative family on the same smart meter data and compares them on da
 (Low Carbon London trial, UK Power Networks; London Datastore, 168-file version). We use
 100 households (listed in `scripts/lcl_households.txt`), aggregated from half-hourly to hourly
 kWh and cut into non-overlapping one-week windows of 168 hours. A season-aware 80/20 split gives 6,112 training and 1,706 test
-windows. The data are not included; [data/README.md](data/README.md) explains where to put
-the download.
+windows. The data are not included; see [data/README.md](data/README.md).
 
 ## Models tested
 
@@ -57,8 +55,7 @@ Outputs are written to `results/`.
 
 Fidelity is measured on 1,706 windows in kWh; the discriminative score is the mean over ten
 classifier seeds. The forecast MAE (kWh) is for gradient boosting predicting the last 24 hours of
-each real test window from the first 144, trained on 6,112 windows, mean over 3 seeds. Training on
-the 6,112 real windows gives 0.290. The full tables are in the paper.
+each real test window from the first 144, trained on 6,112 windows, mean over 3 seeds. The full tables are in the paper.
 
 ## Citation
 
